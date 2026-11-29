@@ -96,7 +96,7 @@ require(IKefil(KEFIL).isTrusted(msg.sender, 30), "need 3+ trusted vouches");</pr
 <div id="toast"></div>
 
 <script type="module">
-import { ethers } from 'https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.min.js';
+import { ethers } from './ethers-6.13.4.min.js'; // vendored from the npm tarball (FYEO F12)
 
 // ⬇️ Deploy edildikten sonra kontrat adresini buraya yaz.
 const KEFIL = '0xD9B175526469D1cD0094F25B65482b580514c215';

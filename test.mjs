@@ -4,10 +4,10 @@ import ganache from 'ganache';
 import { ethers } from 'ethers';
 import assert from 'node:assert/strict';
 
-const src = (f) => ({ content: fs.readFileSync(`contracts/${f}`, 'utf8') });
+const src = (p) => ({ content: fs.readFileSync(p, 'utf8') });
 const input = {
   language: 'Solidity',
-  sources: { 'Kefil.sol': src('Kefil.sol'), 'MockAgentID.sol': src('MockAgentID.sol') },
+  sources: { 'Kefil.sol': src('contracts/Kefil.sol'), 'KefilV2.sol': src('contracts/KefilV2.sol'), 'MockAgentID.sol': src('test/MockAgentID.sol') },
   settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: 'paris',
     outputSelection: { '*': { '*': ['abi', 'evm.bytecode.object'] } } },
 };
@@ -81,5 +81,28 @@ const p = await kefil.profile(A[0]);
 console.log('profile A0:', p.map(String).join(', '));
 const g = await (await k(5).vouch(A[0], 'test')).wait();
 console.log('vouch gas:', g.gasUsed.toString());
+
+// ───────────── v2 (FYEO review fixes) ─────────────
+const K2 = out.contracts['KefilV2.sol'].KefilV2;
+const F2 = new ethers.ContractFactory(K2.abi, K2.evm.bytecode.object, s[0]);
+await assert.rejects(F2.deploy(ethers.ZeroAddress)); // F11
+const v2 = await F2.deploy(await mock.getAddress());
+// F06: an address with no Agent ID never passes the gate
+assert.equal(await kefil.isTrusted(A[9], 0), true);   // v1 behaviour
+assert.equal(await v2.isTrusted(A[9], 0), false);     // v2 fixed
+assert.equal(await v2.isTrusted(A[0], 0), true);
+// F01/F03: incoming vouches are capped at MAX_VOUCHES_IN
+const cap = Number(await v2.MAX_VOUCHES_IN());
+const fund = s[0];
+for (let i = 0; i < cap; i++) {
+  const w = ethers.Wallet.createRandom().connect(provider);
+  await (await mock.set(w.address, 1)).wait();
+  await (await fund.sendTransaction({ to: w.address, value: ethers.parseEther('0.01') })).wait();
+  await (await v2.connect(w).vouch(A[1], '')).wait();
+}
+assert.equal(await v2.validVouchesIn(A[1]), BigInt(cap));
+await assert.rejects(v2.connect(s[2]).vouch(A[1], ''), (e) => JSON.stringify(e).includes(v2.interface.getError('TooManyVouchesIn').selector) || String(e.shortMessage||e.message).includes('TooManyVouchesIn'));
+const gasRead = await v2.isTrusted.estimateGas(A[1], 30);
+console.log('v2 isTrusted gas at cap:', gasRead.toString());
 console.log('ALL TESTS PASSED');
 process.exit(0);
